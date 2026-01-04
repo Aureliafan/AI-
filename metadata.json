@@ -1,0 +1,5 @@
+{
+  "name": "AI 影视导演助手",
+  "description": "上传视频，自动分析分镜，并为每一帧生成专业的AI绘画提示词。",
+  "requestFramePermissions": []
+}
