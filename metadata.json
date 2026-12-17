@@ -1,5 +1,5 @@
 {
   "name": "AI 影视导演助手",
-  "description": "上传视频，自动分析分镜，并为每一帧生成专业的AI绘画提示词。",
+  "description": "AI 影视导演助手：上传本地视频，调用 Gemini 分析镜头、景别、运镜与音轨，生成专业视听报告及 AI 九宫格概念分镜图。",
   "requestFramePermissions": []
 }

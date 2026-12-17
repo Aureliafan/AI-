@@ -2,6 +2,14 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { AnalysisResult, ModelParameters } from "../types";
 
+const getAIClient = () => {
+  const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("未配置 Gemini API 密钥。请在 AI Studio 中配置 API_KEY，或在本地 .env.local 中设置 GEMINI_API_KEY。");
+  }
+  return new GoogleGenAI({ apiKey });
+};
+
 // 定义多维度影视解构 Schema
 const shotSchema: Schema = {
   type: Type.OBJECT,
@@ -48,13 +56,23 @@ const formatTimePrompt = (seconds: number) => {
 };
 
 export const analyzeVideoContent = async (
-  base64Data: string,
+  videoFile: File,
   mimeType: string,
   modelName: string,
   parameters: ModelParameters,
   timeRange?: { start: number; end: number }
 ): Promise<AnalysisResult> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = getAIClient();
+  const uploadedFile = await ai.files.upload({
+    file: videoFile,
+    config: {
+      displayName: videoFile.name,
+      mimeType
+    }
+  });
+  if (!uploadedFile.name || !uploadedFile.uri || !uploadedFile.mimeType) {
+    throw new Error("视频上传失败：Gemini 未返回可用的视频文件信息。");
+  }
 
   const systemInstruction = `你是一位世界级的影视总监和 AI 导演。
 你的任务是深度拆解视频，并为每一个镜头生成一份极致专业的“画面视频描述词”。
@@ -76,38 +94,63 @@ export const analyzeVideoContent = async (
     userPrompt += ` 分析片段: ${formatTimePrompt(timeRange.start)} - ${formatTimePrompt(timeRange.end)}。`;
   }
 
-  const response = await ai.models.generateContent({
-    model: modelName,
-    contents: {
-      parts: [
-        { inlineData: { mimeType, data: base64Data } },
-        { text: userPrompt }
-      ]
-    },
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: analysisSchema,
-      temperature: parameters.temperature,
-      topP: parameters.topP,
-      systemInstruction
+  try {
+    let processedFile = await ai.files.get({ name: uploadedFile.name });
+    let attempts = 0;
+    while (processedFile.state === "PROCESSING" && attempts < 60) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      processedFile = await ai.files.get({ name: uploadedFile.name });
+      attempts++;
     }
-  });
+    if (processedFile.state === "PROCESSING") {
+      throw new Error("Gemini 视频预处理超时，请稍后重试。");
+    }
+    if (processedFile.state === "FAILED") {
+      throw new Error("Gemini 无法处理该视频格式，请尝试 MP4 或 WebM。");
+    }
 
-  const result = JSON.parse(response.text) as AnalysisResult;
-  result.shots = result.shots.map((s, i) => ({ ...s, id: i + 1 }));
-  return result;
+    const response = await ai.models.generateContent({
+      model: modelName,
+      contents: {
+        parts: [
+          { fileData: { fileUri: uploadedFile.uri, mimeType: uploadedFile.mimeType } },
+          { text: userPrompt }
+        ]
+      },
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: analysisSchema,
+        temperature: parameters.temperature,
+        topP: parameters.topP,
+        systemInstruction
+      }
+    });
+
+    if (!response.text) {
+      throw new Error("模型没有返回分析结果，请检查模型名称及 API 权限。");
+    }
+    const result = JSON.parse(response.text) as AnalysisResult;
+    result.shots = result.shots.map((s, i) => ({ ...s, id: i + 1 }));
+    return result;
+  } finally {
+    try {
+      await ai.files.delete({ name: uploadedFile.name });
+    } catch (error) {
+      console.error("Failed to delete temporary Gemini video file:", error);
+    }
+  }
 };
 
 export const generateStoryboardFrame = async (prompt: string): Promise<string> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = getAIClient();
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash-image',
     contents: { parts: [{ text: `Cinematic storyboard, professional concept art, high resolution, film grain: ${prompt}` }] },
     config: { imageConfig: { aspectRatio: "16:9" } }
   });
 
-  for (const part of response.candidates[0].content.parts) {
-    if (part.inlineData) return `data:image/png;base64,${part.inlineData.data}`;
+  for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+    if (part.inlineData) return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
   }
-  throw new Error("Generation failed");
+  throw new Error("图像模型没有返回图片，请检查模型名称及 API 权限。");
 };

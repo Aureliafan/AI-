@@ -36,21 +36,11 @@ const VideoUploader: React.FC<VideoUploaderProps> = ({ onVideoSelected, isLoadin
         return;
       }
 
-      // 3. Duration is valid, proceed to read file content
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        // Extract pure Base64 (remove data:video/mp4;base64, prefix)
-        const base64Data = result.split(',')[1];
-        
-        onVideoSelected({
-          file,
-          previewUrl: url, // Use the already created URL
-          base64Data,
-          mimeType: file.type
-        });
-      };
-      reader.readAsDataURL(file);
+      onVideoSelected({
+        file,
+        previewUrl: url,
+        mimeType: file.type
+      });
     };
 
     tempVideo.onerror = () => {

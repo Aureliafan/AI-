@@ -19,6 +19,7 @@ export interface ShotData {
   cameraAngle?: string;
   mood?: string;
   imageUrl?: string;        // AI 生成的分镜预览图
+  imageError?: string;
 }
 
 export interface AnalysisResult {
@@ -29,7 +30,6 @@ export interface AnalysisResult {
 export interface VideoFile {
   file: File;
   previewUrl: string;
-  base64Data?: string;
   mimeType: string;
 }
 

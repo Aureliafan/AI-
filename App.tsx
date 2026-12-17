@@ -61,34 +61,44 @@ const App: React.FC = () => {
   };
 
   const handleStartAnalysis = async () => {
-    if (!video?.base64Data) return;
+    if (!video) return;
     setStatus(ProcessingStatus.ANALYZING);
     setErrorMsg(null);
     setResult(null);
 
     try {
-      const data = await analyzeVideoContent(video.base64Data, video.mimeType, modelName, modelParams, trimRange);
+      const data = await analyzeVideoContent(video.file, video.mimeType, modelName, modelParams, trimRange);
       setResult(data);
       setStatus(ProcessingStatus.STORYBOARDING);
       
-      // 并行生成分镜图，提高效率
       const topShots = data.shots.slice(0, 9);
-      await Promise.all(topShots.map(async (shot) => {
-        try {
-          const img = await generateStoryboardFrame(shot.aiPromptEn);
-          setResult(prev => prev ? {
-            ...prev,
-            shots: prev.shots.map(s => s.id === shot.id ? { ...s, imageUrl: img } : s)
-          } : null);
-        } catch (e) { 
-          console.error(`Failed to generate image for shot ${shot.id}:`, e); 
-        }
-      }));
+      const imageFailures: string[] = [];
+      for (let i = 0; i < topShots.length; i += 3) {
+        await Promise.all(topShots.slice(i, i + 3).map(async shot => {
+          try {
+            const imageUrl = await generateStoryboardFrame(shot.aiPromptEn);
+            setResult(prev => prev ? {
+              ...prev,
+              shots: prev.shots.map(s => s.id === shot.id ? { ...s, imageUrl } : s)
+            } : null);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "未知错误";
+            imageFailures.push(`镜头 ${shot.id}: ${message}`);
+            setResult(prev => prev ? {
+              ...prev,
+              shots: prev.shots.map(s => s.id === shot.id ? { ...s, imageError: message } : s)
+            } : null);
+          }
+        }));
+      }
+      if (imageFailures.length) {
+        setErrorMsg(`视频分析已完成，但 ${imageFailures.length} 张分镜图生成失败：${imageFailures.join("；")}`);
+      }
 
       setStatus(ProcessingStatus.COMPLETED);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus(ProcessingStatus.ERROR);
-      setErrorMsg(err.message || "分析出错。");
+      setErrorMsg(err instanceof Error ? err.message : "分析出错。");
     }
   };
 

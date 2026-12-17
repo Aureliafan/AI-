@@ -42,6 +42,12 @@ const StoryboardGrid: React.FC<Props> = ({ shots, onJump }) => {
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" 
                 alt={`shot-${shot.id}`} 
               />
+            ) : shot.imageError ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center space-y-2 bg-slate-900/80 p-4 text-center">
+                <ImageIcon className="text-red-400" size={24} />
+                <span className="text-[10px] text-red-300">分镜图生成失败</span>
+                <span className="text-[9px] text-slate-500">{shot.imageError}</span>
+              </div>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center space-y-3 bg-slate-900/50 backdrop-blur-sm">
                 <Loader2 className="animate-spin text-blue-400/40" size={24} />
